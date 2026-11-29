@@ -1,0 +1,44 @@
+name: Decode staged media
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode base64 staging files and commit binaries
+        run: |
+          set -euo pipefail
+          if [ ! -d staging ]; then
+            echo "No staging directory"
+            exit 0
+          fi
+          found=0
+          mapfile -t bases < <(find staging -type f -name '*.b64.part*' | sed 's/\.part[0-9][0-9]*$//' | sort -u)
+          for base in "${bases[@]+"${bases[@]}"}"; do
+            [ -n "$base" ] || continue
+            cat $(ls "${base}".part* | sort) > "${base}"
+            rm -f "${base}".part*
+          done
+          while IFS= read -r -d '' f; do
+            found=1
+            rel="${f#staging/}"
+            out="${rel%.b64}"
+            mkdir -p "$(dirname "$out")"
+            base64 -d "$f" > "$out"
+            rm -f "$f"
+            echo "decoded $f -> $out ($(wc -c < "$out") bytes)"
+          done < <(find staging -type f -name '*.b64' -print0)
+          find staging -type d -empty -delete || true
+          if [ "$found" -eq 0 ]; then
+            echo "No .b64 files to decode"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status
+          git commit -m "Add decoded media files"
+          git push
